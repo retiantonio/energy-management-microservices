@@ -52,7 +52,7 @@ A distributed system for managing **users**, their **devices**, and **hourly ene
 ## Deployment Diagram
 
 <p align="center">
-  <img src="readme/deployment-diagram2.drawio.png" alt="System deployment diagram" width="900" />
+  <img src="readme/deployment-diagram.drawio.png" alt="System deployment diagram" width="900" />
 </p>
 
 ## Architecture
