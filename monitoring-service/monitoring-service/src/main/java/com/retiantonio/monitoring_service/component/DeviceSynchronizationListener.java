@@ -33,8 +33,7 @@ public class DeviceSynchronizationListener {
         switch (routingKey) {
             case "device.created", "device.updated" -> deviceRepository.save(toDevice(event));
             case "device.deleted" -> deviceRepository.deleteById(event.id());
-            default -> throw new AmqpRejectAndDontRequeueException("Unknown device synchronization event.");
-        }
+            default -> throw new AmqpRejectAndDontRequeueException("Unknown device synchronization event.");}
     }
 
     private MonitoredDevice toDevice(DeviceSyncEvent event) {

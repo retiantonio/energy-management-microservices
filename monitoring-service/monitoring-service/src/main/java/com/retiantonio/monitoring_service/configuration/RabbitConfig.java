@@ -28,8 +28,6 @@ public class RabbitConfig {
                 BindingBuilder.bind(deviceQueue).to(exchange).with("device.*"));
     }
 
-    // Turns JSON messages into the listener's parameter type (Measurement, DeviceSyncEvent).
-    // Messages that are not valid JSON are rejected and not redelivered.
     @Bean
     public MessageConverter jsonMessageConverter() {
         return new JacksonJsonMessageConverter();

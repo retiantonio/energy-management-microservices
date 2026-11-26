@@ -27,7 +27,6 @@ public class DeviceOwnerService {
     }
 
     private boolean lookUpExistingUser(UUID userId) {
-        // A newly created or preexisting user may not yet be present in the local projection.
         if (!userClient.exists(userId)) {
             return false;
         }
