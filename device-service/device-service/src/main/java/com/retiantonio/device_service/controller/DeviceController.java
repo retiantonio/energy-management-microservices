@@ -3,8 +3,8 @@ package com.retiantonio.device_service.controller;
 import com.retiantonio.device_service.dto.request.AssignDeviceRequest;
 import com.retiantonio.device_service.dto.request.CreateDeviceRequest;
 import com.retiantonio.device_service.dto.request.UpdateDeviceRequest;
+import com.retiantonio.device_service.dto.response.DeviceOwnerResponse;
 import com.retiantonio.device_service.dto.response.DeviceResponse;
-import com.retiantonio.device_service.model.Device;
 import com.retiantonio.device_service.service.AssignmentService;
 import com.retiantonio.device_service.service.DeviceService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -18,7 +18,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
-import org.springframework.stereotype.Service;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
@@ -115,7 +114,7 @@ public class DeviceController {
         return ResponseEntity.ok(assignmentService.unassign(uuid));
     }
 
-    @Operation(summary = "Unassign all devices of a user", description = "Used by user-service on user deletion. ADMIN or INTERNAL.")
+    @Operation(summary = "Unassign all devices of a user", description = "ADMIN or INTERNAL.")
     @ApiResponses({
             @ApiResponse(responseCode = "204", description = "All devices unassigned"),
             @ApiResponse(responseCode = "403", description = "Not allowed")})
@@ -128,6 +127,13 @@ public class DeviceController {
     }
 
     // ---- GET section -------------------------------------------------------
+
+    @Operation(summary = "Get the current device owner", description = "INTERNAL only.")
+    @GetMapping("/{uuid}/owner")
+    @PreAuthorize("hasRole('INTERNAL')")
+    public DeviceOwnerResponse getOwner(@Parameter(description = "Device UUID") @PathVariable UUID uuid) {
+        return deviceService.getOwner(uuid);
+    }
 
     @Operation(summary = "Search devices", description = "ADMIN sees all; CLIENT only their own.")
     @ApiResponses({

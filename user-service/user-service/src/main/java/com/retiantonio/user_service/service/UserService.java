@@ -1,7 +1,7 @@
 package com.retiantonio.user_service.service;
 
 import com.retiantonio.user_service.component.CredentialClient;
-import com.retiantonio.user_service.component.DeviceClient;
+import com.retiantonio.user_service.component.SynchronizationPublisher;
 import com.retiantonio.user_service.dto.request.CreateCredentialRequest;
 import com.retiantonio.user_service.dto.request.CreateUserRequest;
 import com.retiantonio.user_service.dto.request.UpdateCredentialRequest;
@@ -23,6 +23,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -31,8 +32,8 @@ public class UserService {
 
     private final UserRepository userRepository;
 
-    private final DeviceClient deviceClient;
     private final CredentialClient credentialClient;
+    private final SynchronizationPublisher synchronizationPublisher;
 
     // ---- POST section ------------------------------------------------------
 
@@ -51,7 +52,7 @@ public class UserService {
         user.setName(request.name());
         user.setEmail(request.email());
         user.setAddress(request.address());
-        UserAbstract saved = userRepository.save(user);
+        UserAbstract saved = userRepository.saveAndFlush(user);
 
         credentialClient.createCredential(new CreateCredentialRequest(
                 request.username(),
@@ -59,6 +60,7 @@ public class UserService {
                 request.role(),
                 saved.getUuid())
         );
+        synchronizationPublisher.enqueue("user.created", Map.of("id", saved.getUuid()));
 
         return toResponse(saved);
     }
@@ -101,9 +103,10 @@ public class UserService {
         UserAbstract toDeleteUser = findOrThrow(uuid);
 
         userRepository.delete(toDeleteUser);
+        userRepository.flush();
 
-        deviceClient.unassignAllFrom(uuid);
         credentialClient.deleteCredentialFrom(uuid);
+        synchronizationPublisher.enqueue("user.deleted", Map.of("id", uuid));
     }
 
     // ---- GET section -------------------------------------------------------

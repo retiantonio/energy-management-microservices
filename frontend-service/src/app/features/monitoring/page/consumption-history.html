@@ -1,0 +1,122 @@
+<header class="page-header">
+  <h1>Consumption history</h1>
+  <p>View hourly energy consumption for your devices.</p>
+</header>
+
+@if (isLoadingDevices()) {
+  <p class="load-status" role="status">Loading your devices…</p>
+} @else if (devicesError(); as error) {
+  <app-http-error-notice [details]="error" />
+  <button class="button-secondary retry" type="button" (click)="loadDevices()">Try again</button>
+} @else if (devices().length === 0) {
+  <section class="empty-state">
+    <h2>No devices assigned</h2>
+    <p>Assigned devices will appear here when they are added to your account.</p>
+  </section>
+} @else {
+  <div class="consumption-filters">
+    <label for="consumption-device">
+      Device
+      <span class="field-control">
+        <svg class="field-icon" aria-hidden="true"><use href="#icon-device" /></svg>
+        <select
+          id="consumption-device"
+          [ngModel]="deviceId()"
+          (ngModelChange)="selectDevice($event)"
+        >
+          @for (device of devices(); track device.id) {
+            <option [value]="device.id">{{ device.name }}</option>
+          }
+        </select>
+      </span>
+    </label>
+
+    <label for="consumption-date">
+      Date
+      <input
+        id="consumption-date"
+        type="date"
+        [ngModel]="date()"
+        (ngModelChange)="selectDate($event)"
+        required
+      />
+    </label>
+  </div>
+
+  @if (isLoadingHistory()) {
+    <p class="load-status" role="status">Loading hourly consumption…</p>
+  } @else if (historyError(); as error) {
+    <app-http-error-notice [details]="error" />
+    <button class="button-secondary retry" type="button" (click)="loadHistory()">Try again</button>
+  } @else if (history(); as daily) {
+    <section class="form-panel consumption-panel" aria-labelledby="hourly-consumption-title">
+      <div class="panel-heading">
+        <div>
+          <h2 id="hourly-consumption-title">Hourly consumption</h2>
+          <p>{{ daily.date }} · {{ daily.zone }}</p>
+        </div>
+        <p class="total">
+          <strong>{{ total() | number: '1.0-6' }} kWh</strong> total
+        </p>
+      </div>
+
+      <div
+        class="chart-scroll"
+        role="region"
+        aria-label="Hourly consumption bar chart"
+        tabindex="0"
+      >
+        <div class="chart" aria-hidden="true">
+          <span class="axis-title">kWh</span>
+          <div class="chart-scale">
+            @for (tick of scaleTicks(); track $index) {
+              <span>{{ tick | number: '1.0-6' }}</span>
+            }
+          </div>
+          <ol class="chart-series">
+            @for (point of daily.hours; track point.hour) {
+              <li>
+                <div class="bar-track" [title]="(point.consumptionKwh | number: '1.0-6') + ' kWh'">
+                  <span
+                    class="bar"
+                    [style.height.%]="(point.consumptionKwh / scaleMax()) * 100"
+                  ></span>
+                </div>
+                <span>{{ point.hour | number: '2.0-0' }}</span>
+              </li>
+            }
+          </ol>
+          <span class="hour-axis">Hour of day</span>
+        </div>
+      </div>
+
+      <details class="consumption-values">
+        <summary>View hourly values</summary>
+        <table>
+          <caption>
+            Hourly energy consumption for
+            {{
+              daily.date
+            }}
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">Hour</th>
+              <th scope="col">Consumption (kWh)</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (point of daily.hours; track point.hour) {
+              <tr>
+                <th scope="row">{{ point.hour | number: '2.0-0' }}:00</th>
+                <td>{{ point.consumptionKwh | number: '1.0-6' }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </details>
+    </section>
+  } @else {
+    <p class="load-status">Choose a date to view its hourly consumption.</p>
+  }
+}

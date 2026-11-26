@@ -1,10 +1,13 @@
-package com.retiantonio.user_service.component;
+package com.retiantonio.monitoring_service.component;
 
-import com.retiantonio.user_service.exception.RemoteServiceException;
-import com.retiantonio.user_service.exception.ServiceUnavailableException;
+import com.retiantonio.monitoring_service.dto.response.DeviceOwnerResponse;
+import com.retiantonio.monitoring_service.exception.DeviceNotFoundException;
+import com.retiantonio.monitoring_service.exception.RemoteServiceException;
+import com.retiantonio.monitoring_service.exception.ServiceUnavailableException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
@@ -33,18 +36,22 @@ public class DeviceClient {
                 .build();
     }
 
-    public void unassignAllFrom(UUID userId) {
+    public UUID getOwnerId(UUID deviceId) {
         try {
-            restClient.delete()
-                    .uri("/devices/user/{userId}/assignments", userId)
+            DeviceOwnerResponse owner = restClient.get()
+                    .uri("/devices/{id}/owner", deviceId)
                     .retrieve()
-                    .toBodilessEntity();
+                    .body(DeviceOwnerResponse.class);
+
+            return owner != null ? owner.ownerUserId() : null;
+        } catch (HttpClientErrorException.NotFound e) {
+            throw new DeviceNotFoundException("Device not found: " + deviceId + ".");
         } catch (RestClientResponseException e) {
             // device-service answered, but with an error (4xx or 5xx)
-            throw new RemoteServiceException("Device service failed: " + e.getStatusCode());
+            throw new RemoteServiceException("Device service failed: " + e.getStatusCode() + ".");
         } catch (ResourceAccessException e) {
             // connection refused or timeout
-            throw new ServiceUnavailableException("Device service is unavailable");
+            throw new ServiceUnavailableException("Device service is unavailable.");
         }
     }
 }

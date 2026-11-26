@@ -1,10 +1,10 @@
 import { provideHttpClient } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router, UrlTree } from '@angular/router';
+import { AuthResponse } from '../../features/authentication/pages/login/models/login.models';
 import { RoutePaths } from '../constants/route-paths';
-import { AuthResponse } from '../models/auth.models';
 import { SessionStore } from '../session/session.store';
-import { adminGuard, authGuard, guestGuard } from './auth.guard';
+import { adminGuard, authGuard, clientGuard, guestGuard } from './auth.guard';
 
 describe('auth guards', () => {
   let router: Router;
@@ -17,16 +17,18 @@ describe('auth guards', () => {
 
     router = TestBed.inject(Router);
     sessionStore = TestBed.inject(SessionStore);
+    sessionStore.clearSession();
   });
 
-  function runGuard(guard: typeof authGuard | typeof guestGuard | typeof adminGuard) {
+  function runGuard(guard: typeof authGuard) {
     const state = router.routerState.snapshot;
     return TestBed.runInInjectionContext(() => guard(state.root, state));
   }
 
   function setSession(role: AuthResponse['role']): void {
+    const tokenPayload = btoa(JSON.stringify({ role })).replace(/=/g, '');
     sessionStore.setSession({
-      token: 'test-token',
+      token: `header.${tokenPayload}.signature`,
       username: 'johndoe',
       userId: '00000000-0000-0000-0000-000000000001',
       role,
@@ -59,5 +61,13 @@ describe('auth guards', () => {
   it('should allow admins into the users page', () => {
     setSession('ADMIN');
     expect(runGuard(adminGuard)).toBe(true);
+  });
+
+  it('should restrict consumption history to clients', () => {
+    setSession('ADMIN');
+    expect(urlOf(runGuard(clientGuard))).toBe(`/${RoutePaths.dashboard}`);
+
+    setSession('CLIENT');
+    expect(runGuard(clientGuard)).toBe(true);
   });
 });

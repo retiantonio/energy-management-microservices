@@ -1,8 +1,8 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { AuthService } from '../../../core/services/auth.service';
-import { AuthResponse } from '../../../core/models/auth.models';
+import { AuthResponse } from '../../authentication/pages/login/models/login.models';
+import { AuthService } from '../../authentication/pages/login/services/auth.service';
 import { DeviceManagementPage } from './device-management';
 
 describe('DeviceManagementPage', () => {
@@ -52,6 +52,7 @@ describe('DeviceManagementPage', () => {
     const page = fixture.nativeElement as HTMLElement;
     expect(page.querySelector('h1')?.textContent).toContain('My devices');
     expect(page.querySelector('.device-card h2')?.textContent).toContain('Desk lamp');
+    expect(page.querySelector('.device-id')).toBeNull();
     expect(page.querySelector('.card-actions')).toBeNull();
     expect(page.querySelector('.toolbar > button')).toBeNull();
   });
@@ -61,7 +62,16 @@ describe('DeviceManagementPage', () => {
     const fixture = TestBed.createComponent(DeviceManagementPage);
     fixture.detectChanges();
 
-    httpTesting.expectOne('/api/devices').flush([]);
+    const deviceId = '00000000-0000-0000-0000-000000000002';
+    httpTesting.expectOne('/api/devices').flush([
+      {
+        id: deviceId,
+        name: 'Desk lamp',
+        description: null,
+        maxEnergyConsumption: 4.5,
+        ownerUserId: null,
+      },
+    ]);
     httpTesting.expectOne('/api/users').flush([
       {
         uuid: 'user-1',
@@ -75,11 +85,19 @@ describe('DeviceManagementPage', () => {
 
     const page = fixture.nativeElement as HTMLElement;
     expect(page.querySelector('h1')?.textContent).toContain('Device management');
+    expect(page.querySelector('.device-id')?.textContent).toBe(deviceId);
 
     const createButton = page.querySelector('.toolbar > button') as HTMLButtonElement;
     expect(createButton).not.toBeNull();
+    const dialog = page.querySelector('dialog') as HTMLDialogElement;
+    if (typeof dialog.showModal !== 'function') {
+      dialog.showModal = () => {
+        dialog.open = true;
+      };
+    }
     createButton.click();
     fixture.detectChanges();
+    expect(dialog.open).toBe(true);
     expect(page.querySelector('select[name="createOwner"]')).not.toBeNull();
   });
 });

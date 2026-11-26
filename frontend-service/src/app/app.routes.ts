@@ -1,5 +1,5 @@
 import { Routes } from '@angular/router';
-import { adminGuard, authGuard, guestGuard } from './core/guards/auth.guard';
+import { adminGuard, authGuard, clientGuard, guestGuard } from './core/guards/auth.guard';
 import { RoutePaths } from './core/constants/route-paths';
 
 export const routes: Routes = [
@@ -47,6 +47,15 @@ export const routes: Routes = [
         loadComponent: () =>
           import('./features/devices/page/device-management').then(
             (module) => module.DeviceManagementPage,
+          ),
+      },
+
+      {
+        path: RoutePaths.consumption,
+        canActivate: [clientGuard],
+        loadComponent: () =>
+          import('./features/monitoring/page/consumption-history').then(
+            (module) => module.ConsumptionHistoryPage,
           ),
       },
 

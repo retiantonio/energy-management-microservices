@@ -45,6 +45,12 @@ describe('authInterceptor', () => {
     expect(request.request.headers.get('Authorization')).toBe(`Bearer ${token}`);
     request.flush([]);
 
+    const consumptionUrl = `${ApiEndpoints.monitoring}/devices/device-1/consumption`;
+    http.get(consumptionUrl).subscribe();
+    const consumption = httpTesting.expectOne(consumptionUrl);
+    expect(consumption.request.headers.get('Authorization')).toBe(`Bearer ${token}`);
+    consumption.flush({});
+
     http.post(ApiEndpoints.auth.login, {}).subscribe();
     const login = httpTesting.expectOne(ApiEndpoints.auth.login);
     expect(login.request.headers.has('Authorization')).toBe(false);

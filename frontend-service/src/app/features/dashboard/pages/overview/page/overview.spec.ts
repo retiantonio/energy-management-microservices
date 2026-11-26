@@ -2,8 +2,8 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { AuthService } from '../../../../../core/services/auth.service';
-import { AuthResponse } from '../../../../../core/models/auth.models';
+import { AuthResponse } from '../../../../authentication/pages/login/models/login.models';
+import { AuthService } from '../../../../authentication/pages/login/services/auth.service';
 import { DashboardOverview } from './overview';
 
 describe('DashboardOverview', () => {

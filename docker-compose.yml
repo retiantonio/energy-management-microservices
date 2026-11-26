@@ -65,6 +65,47 @@ services:
     volumes:
       - device-data:/var/lib/postgresql/data
 
+  monitoring-db:
+    build: ./db/monitoring-db
+    container_name: monitoring-db
+
+    environment:
+      POSTGRES_DB: monitoring_db
+      POSTGRES_USER: monitoring_user
+      POSTGRES_PASSWORD: monitoring_pass
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U monitoring_user -d monitoring_db"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+    ports:
+      - "127.0.0.1:5436:5432"
+
+    volumes:
+      - monitoring-data:/var/lib/postgresql/data
+
+  # --- MESSAGE BROKER --------------------------------------------------------
+
+  rabbitmq:
+    image: rabbitmq:4.2-management-alpine
+    container_name: rabbitmq
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-energy}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-energy_dev}
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+    ports:
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+
   # --- GATEWAY ---------------------------------------------------------------
   traefik:
     image: traefik:v3.7
@@ -140,13 +181,18 @@ services:
       DB_URL: jdbc:postgresql://user-db:5432/user_db
       DB_USER: user_user
       DB_PASSWORD: user_pass
-      DEVICE_SERVICE_URL: http://device-service:8083
       AUTH_SERVICE_URL: http://auth-service:8081
       INTERNAL_API_KEY: ${INTERNAL_API_KEY}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER:-energy}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-energy_dev}
     ports:
       - "127.0.0.1:8082:8082"
     depends_on:
       user-db:
+        condition: service_healthy
+      rabbitmq:
         condition: service_healthy
     labels:
       - "traefik.enable=true"
@@ -164,10 +210,16 @@ services:
       DB_PASSWORD: device_pass
       USER_SERVICE_URL: http://user-service:8082
       INTERNAL_API_KEY: ${INTERNAL_API_KEY}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER:-energy}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-energy_dev}
     ports:
       - "127.0.0.1:8083:8083"
     depends_on:
       device-db:
+        condition: service_healthy
+      rabbitmq:
         condition: service_healthy
     labels:
       - "traefik.enable=true"
@@ -176,9 +228,34 @@ services:
       - "traefik.http.routers.devices.middlewares=cors,jwt-auth,strip-api-prefix"
       - "traefik.http.services.devices.loadbalancer.server.port=8083"
 
-  
+  monitoring-service:
+    build: ./monitoring-service/monitoring-service
+    container_name: monitoring-service
+    environment:
+      DB_URL: jdbc:postgresql://monitoring-db:5432/monitoring_db
+      DB_USER: monitoring_user
+      DB_PASSWORD: monitoring_pass
+      DEVICE_SERVICE_URL: http://device-service:8083
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER:-energy}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-energy_dev}
+    depends_on:
+      monitoring-db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.monitoring.rule=Path(`/api/monitoring`) || PathPrefix(`/api/monitoring/`)"
+      - "traefik.http.routers.monitoring.entrypoints=web"
+      - "traefik.http.routers.monitoring.middlewares=cors,jwt-auth,strip-api-prefix"
+      - "traefik.http.services.monitoring.loadbalancer.server.port=8084"
 
 volumes:
   credential-data:
   user-data:
   device-data:
+  monitoring-data:
+  rabbitmq-data:

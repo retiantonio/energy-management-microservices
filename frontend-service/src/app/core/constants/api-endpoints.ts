@@ -5,4 +5,5 @@ export const ApiEndpoints = {
   },
   users: '/api/users',
   devices: '/api/devices',
+  monitoring: '/api/monitoring',
 } as const;

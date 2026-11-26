@@ -1,8 +1,8 @@
 <h1 align="center">Energy Management Microservices</h1>
 
 <p align="center">
-  <strong>Distributed Platform for User & Device Management</strong><br>
-  Built with Spring Boot, Angular, PostgreSQL, Docker, and Traefik
+  <strong>Distributed Platform for User, Device & Energy Management</strong><br>
+  Built with Spring Boot, Angular, PostgreSQL, RabbitMQ, Docker, and Traefik
 </p>
 
 <p align="center">
@@ -16,7 +16,7 @@
 
 <hr>
 
-A distributed system for managing **users** and their **devices**, built with Spring Boot microservices behind a Traefik API gateway. Authentication is JWT-based, and each service owns its own PostgreSQL database. An **Angular website** (`frontend-service`) covers all of the back-end endpoints, so every feature can be used from the browser.
+A distributed system for managing **users**, their **devices**, and **hourly energy consumption**. Traefik routes the Angular website and Spring Boot APIs. RabbitMQ carries smart-meter readings from a desktop simulator and synchronizes user and device records across services.
 
 ## Screenshots
 
@@ -52,35 +52,48 @@ A distributed system for managing **users** and their **devices**, built with Sp
 ## Deployment Diagram
 
 <p align="center">
-  <img src="readme/deployment-diagram.drawio.png" alt="System deployment diagram" width="900" />
+  <img src="readme/deployment-diagram2.drawio.png" alt="System deployment diagram" width="900" />
 </p>
 
 ## Architecture
 
 | Component | Port (internal) | Responsibility |
 |---|---|---|
-| **Traefik** (API gateway) | 80 | Single public entry point. Serves the website at `/` and the API under `/api` (the prefix is stripped before forwarding). Validates JWTs through ForwardAuth before `/api/users` and `/api/devices` calls reach the services. |
-| **frontend-service** (Angular) | 80 | The website. Lets users register, log in and use every user and device endpoint through the gateway. |
+| **Traefik** (API gateway) | 80 | Serves the website at `/` and strips the `/api` prefix before forwarding API requests. Validates protected requests through JWT ForwardAuth. |
+| **frontend-service** (Angular) | 80 | Registration, login, user and device management, and a client consumption chart. |
 | **auth-service** | 8081 | Register, login, JWT issuing and validation. Stores credentials (`credential-db`). |
 | **user-service** | 8082 | User profile CRUD (clients and admins). Stores profiles (`user-db`). |
 | **device-service** | 8083 | Device CRUD and device-to-user assignment. Stores devices (`device-db`). |
+| **monitoring-service** | 8084 | Logs and processes readings, stores hourly totals in `monitoring-db`, and serves consumption history. |
+| **RabbitMQ** | 5672 | Routes measurements and synchronization events to durable queues. |
 
 How the services talk to each other:
 
 - **Browser → Traefik:** the website is served from `http://localhost`, and its API calls go to `http://localhost/api/...` on the same origin.
-- **Traefik → service:** for `/api/users` and `/api/devices`, Traefik first calls `auth-service` (`GET /auth/validate`) and forwards the user's id and role as `X-User-Id` / `X-User-Role` headers.
+- **Traefik → service:** for `/api/users`, `/api/devices`, and `/api/monitoring`, Traefik first calls `auth-service` (`GET /auth/validate`) and forwards the user's ID and role as `X-User-Id` / `X-User-Role` headers.
 - **auth-service → user-service:** `POST /users` when someone registers.
 - **user-service → auth-service:** `POST / PUT / DELETE /credentials` when a user is created, updated or deleted.
-- **user-service → device-service:** `DELETE /devices/user/{id}/assignments` when a user is deleted.
-- **device-service → user-service:** `GET /users?id=` to check that an owner exists before assigning a device.
+- **device-service → user-service:** `GET /users?id=` checks a potential owner when the local user projection has no record yet.
+- **monitoring-service → device-service:** `GET /devices/{id}/owner` checks the current owner before serving history. This check takes effect as soon as reassignment commits.
 
-Service-to-service calls use the `X-Internal-Key` header and are only possible inside the Docker network.
+Internal REST endpoints use the `X-Internal-Key` header. The monitoring service is reachable from the host through Traefik.
 
-Roles: `ADMIN` (full access), `CLIENT` (can only see their own profile and devices).
+### RabbitMQ message flow
+
+| Queue | Producer | Consumer | Message |
+|---|---|---|---|
+| `monitoring.measurements` | Device simulator | Monitoring service | `timestamp`, `device_id`, `measurement_value` |
+| `device.user.synchronization` | User service | Device service | `user.created` and `user.deleted` with the user ID |
+| `monitoring.device.synchronization` | Device service | Monitoring service | `device.created`, `device.updated`, and `device.deleted` with the device ID and, for create and update, the device attributes |
+
+Synchronization publishers use the dedicated `energy.synchronization` topic exchange. It routes `user.*` and `device.*` into the queues their consumers own. The outbox writes each event in the same database transaction as the source change and removes it after RabbitMQ confirms receipt. Both publishers enqueue existing records on startup to populate the projections when upgrading an Assignment 1 database. The Device service unassigns a user's devices when it processes `user.deleted` and publishes the resulting ownership changes.
+
+Monitoring stores each interval measurement once per device and timestamp and adds its kWh value to the corresponding UTC hour. The daily API groups values by the requested local clock hour. It provides 24 values, uses zero for hours with no readings, and combines both occurrences of a repeated hour when clocks go back.
 
 ## Prerequisites
 
 - Docker and Docker Compose
+- Java 25 and Maven to build and run the desktop simulator
 
 ## User manual
 
@@ -93,15 +106,18 @@ cd <repo-folder>
 
 ### 2. Create the `.env` file
 
-In the repository root (next to `docker-compose.yml`), create a file named `.env` with two values:
+In the repository root (next to `docker-compose.yml`), create a file named `.env` with the following values:
 
 ```env
 JWT_SECRET=replace-with-a-long-random-string-at-least-32-characters
 INTERNAL_API_KEY=replace-with-another-random-string
+RABBITMQ_USER=energy
+RABBITMQ_PASSWORD=energy_dev
 ```
 
 - `JWT_SECRET` signs the JWT tokens (use at least 32 characters).
 - `INTERNAL_API_KEY` authenticates service-to-service calls. All services read the same value.
+- `RABBITMQ_USER` and `RABBITMQ_PASSWORD` are local broker credentials. The values above are the defaults. Use the same credentials in the simulator.
 
 `.env` is git-ignored, so your secrets are never committed.
 
@@ -111,7 +127,7 @@ INTERNAL_API_KEY=replace-with-another-random-string
 docker compose up -d --build
 ```
 
-This builds the frontend and the three services, and starts the three databases and Traefik. Wait until all containers are up:
+This builds the frontend and four Spring Boot services and starts their databases, RabbitMQ, and Traefik. Wait until the containers are up:
 
 ```bash
 docker compose ps
@@ -119,7 +135,7 @@ docker compose ps
 
 ### 4. Use the application
 
-Open **http://localhost** in your browser (no port needed). This is the Angular website. Register a client account or log in, then use the user and device pages. Admins can manage everything; clients only see their own profile and devices.
+Open **http://localhost** in your browser. Register a client account or log in. Admins manage users and devices. Clients see their own profile, devices, and consumption history.
 
 The first admin account is created by the database seed script. Log in with that admin's username and password to create other users and devices.
 
@@ -128,12 +144,28 @@ The API behind the website is available at **http://localhost/api**, for example
 - `POST http://localhost/api/auth/register`: create a client account
 - `POST http://localhost/api/auth/login`: get a JWT
 - `GET http://localhost/api/users` and `GET http://localhost/api/devices`: send `Authorization: Bearer <token>`
+- `GET http://localhost/api/monitoring/devices/{deviceId}/consumption?date=2026-11-23&zone=Europe%2FBucharest`: use the assigned client's token to get hourly kWh for a day. The time zone defaults to UTC when omitted.
 
 The Traefik dashboard (development only) is at http://localhost:8080.
 
-### 5. Explore the endpoints with Swagger (local only)
+### 5. Simulate a device and view its energy history
 
-Each back-end service has its own Swagger UI for studying and trying the endpoints. Swagger is **not** exposed through Traefik. It is only reachable from your own machine, because the compose file binds the service ports to `127.0.0.1`:
+1. As an admin, create a device and assign it to a client. Copy the device UUID from the device list or the `GET /api/devices` response.
+2. Build and open the simulator from the repository root.
+
+   ```bash
+   cd device-simulator
+   mvn clean package
+   java -jar target/device-simulator-0.0.1-SNAPSHOT.jar
+   ```
+
+3. Enter the device UUID and broker connection details (`localhost:5672` with the credentials from `.env`), then select **Start**. The desktop app sends one reading immediately and then sends a reading every 600 seconds by default. Shorten the interval to see several messages during a demo. Each value represents the energy used over a ten-minute interval.
+4. From the repository root, run `docker compose logs -f monitoring-service` to see received measurements. The RabbitMQ management interface is available at **http://localhost:15672** with the same broker credentials.
+5. Log in as the assigned client and open **Consumption**. Select the device and date. The chart shows energy in kWh per hour in the browser's local time zone.
+
+### 6. Explore the endpoints with Swagger (local only)
+
+The original three services expose Swagger UI on their loopback ports for local testing:
 
 | Service | Swagger UI |
 |---|---|
@@ -145,12 +177,16 @@ Calls from Swagger bypass Traefik, so a JWT is not used there. Click **Authorize
 
 > For a real deployment, remove the `ports:` entries of the services and databases in `docker-compose.yml`. Anyone who could reach those ports could skip the gateway's JWT check.
 
-### 6. Stop the application
+### 7. Stop the application
 
 ```bash
-docker compose down        # stop containers, keep database data
-docker compose down -v     # stop containers and delete database data
+docker compose down        # stop containers, keep database and broker data
+docker compose down -v     # stop containers and delete their volumes
 ```
+
+### Database SQL
+
+Compose initializes fresh databases from the SQL files in [`db/`](db/). These scripts provide the schemas and the original seed data. The [Monitoring schema dump](db/monitoring-db/init.sql) starts with empty readings and hourly totals. On an existing Assignment 1 database, the User and Device services initialize their outbox and projection tables automatically when they start.
 
 ## Project structure
 
@@ -159,6 +195,8 @@ docker compose down -v     # stop containers and delete database data
 ├── authentication-service/   # auth-service (Spring Boot)
 ├── user-service/             # user-service (Spring Boot)
 ├── device-service/           # device-service (Spring Boot)
+├── monitoring-service/       # monitoring-service (Spring Boot)
+├── device-simulator/         # standalone Swing desktop app
 ├── frontend-service/         # Angular website
 ├── db/                       # database images and seed scripts
 ├── docker-compose.yml

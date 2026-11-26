@@ -1,10 +1,9 @@
 package com.retiantonio.device_service.service;
 
-import com.retiantonio.device_service.component.UserClient;
+import com.retiantonio.device_service.component.SynchronizationPublisher;
 import com.retiantonio.device_service.dto.request.AssignDeviceRequest;
 import com.retiantonio.device_service.dto.response.DeviceResponse;
 import com.retiantonio.device_service.exception.DeviceNotFoundException;
-import com.retiantonio.device_service.exception.UserNotFoundException;
 import com.retiantonio.device_service.model.Device;
 import com.retiantonio.device_service.repository.DeviceRepository;
 import lombok.RequiredArgsConstructor;
@@ -19,34 +18,35 @@ import java.util.UUID;
 public class AssignmentService {
 
     private final DeviceRepository deviceRepository;
-    private final UserClient userClient;
+    private final DeviceOwnerService deviceOwnerService;
+    private final SynchronizationPublisher synchronizationPublisher;
 
     // ---- PUT section -------------------------------------------------------
 
     @Transactional
     public DeviceResponse assign(UUID deviceId, AssignDeviceRequest request) {
-        Device device = findOrThrow(deviceId);
         UUID userId = request.userId();
-        if(!userClient.exists(userId)) {
-            throw new UserNotFoundException("User not found: " + userId);
-        }
-
+        deviceOwnerService.requireOwner(userId);
+        Device device = findForUpdateOrThrow(deviceId);
         device.setOwnerUserId(userId);
-        return toResponse(device);
+        return synchronizeAssignment(device);
     }
 
     // ---- DELETE section ----------------------------------------------------
 
     @Transactional
     public DeviceResponse unassign(UUID deviceId) {
-        Device device = findOrThrow(deviceId);
+        Device device = findForUpdateOrThrow(deviceId);
         device.setOwnerUserId(null);
-        return toResponse(device);
+        return synchronizeAssignment(device);
     }
 
     @Transactional
     public void unassignAllFrom(UUID userId) {
-        deviceRepository.unassignAllFrom(userId);
+        List<Device> devices = deviceRepository.findAssignedForUpdate(userId);
+        devices.forEach(device -> device.setOwnerUserId(null));
+        deviceRepository.flush();
+        devices.forEach(device -> synchronizationPublisher.enqueue("device.updated", toResponse(device)));
     }
 
     // ---- GET section -------------------------------------------------------
@@ -59,8 +59,15 @@ public class AssignmentService {
 
     // ---- HELPERS section ---------------------------------------------------
 
-    private Device findOrThrow(UUID id) {
-        return deviceRepository.findById(id)
+    private DeviceResponse synchronizeAssignment(Device device) {
+        deviceRepository.flush();
+        DeviceResponse updated = toResponse(device);
+        synchronizationPublisher.enqueue("device.updated", updated);
+        return updated;
+    }
+
+    private Device findForUpdateOrThrow(UUID id) {
+        return deviceRepository.findForUpdate(id)
                 .orElseThrow(() -> new DeviceNotFoundException("Device not found: " + id));
     }
 

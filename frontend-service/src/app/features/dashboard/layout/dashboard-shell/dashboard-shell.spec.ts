@@ -1,8 +1,8 @@
 import { provideHttpClient } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { AuthService } from '../../../../core/services/auth.service';
-import { AuthResponse } from '../../../../core/models/auth.models';
+import { AuthResponse } from '../../../authentication/pages/login/models/login.models';
+import { AuthService } from '../../../authentication/pages/login/services/auth.service';
 import { DashboardShell } from './dashboard-shell';
 
 describe('DashboardShell', () => {
@@ -33,6 +33,7 @@ describe('DashboardShell', () => {
     const page = fixture.nativeElement as HTMLElement;
 
     expect(page.querySelector('a[href="/dashboard/devices"]')).not.toBeNull();
+    expect(page.querySelector('a[href="/dashboard/consumption"]')).not.toBeNull();
     expect(page.querySelector('a[href="/dashboard/users"]')).toBeNull();
   });
 
@@ -43,5 +44,6 @@ describe('DashboardShell', () => {
     const page = fixture.nativeElement as HTMLElement;
 
     expect(page.querySelector('a[href="/dashboard/users"]')).not.toBeNull();
+    expect(page.querySelector('a[href="/dashboard/consumption"]')).toBeNull();
   });
 });

@@ -15,6 +15,8 @@
     <a routerLink="/dashboard/devices" routerLinkActive="active">Devices</a>
     @if (isAdmin()) {
       <a routerLink="/dashboard/users" routerLinkActive="active">Users</a>
+    } @else if (session()?.role === 'CLIENT') {
+      <a routerLink="/dashboard/consumption" routerLinkActive="active">Consumption</a>
     }
   </nav>
 

@@ -1,11 +1,11 @@
 package com.retiantonio.device_service.service;
 
-import com.retiantonio.device_service.component.UserClient;
+import com.retiantonio.device_service.component.SynchronizationPublisher;
 import com.retiantonio.device_service.dto.request.CreateDeviceRequest;
 import com.retiantonio.device_service.dto.request.UpdateDeviceRequest;
+import com.retiantonio.device_service.dto.response.DeviceOwnerResponse;
 import com.retiantonio.device_service.dto.response.DeviceResponse;
 import com.retiantonio.device_service.exception.DeviceNotFoundException;
-import com.retiantonio.device_service.exception.UserNotFoundException;
 import com.retiantonio.device_service.model.Device;
 import com.retiantonio.device_service.repository.DeviceRepository;
 import com.retiantonio.device_service.repository.DeviceSpecs;
@@ -16,6 +16,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -23,15 +24,16 @@ import java.util.UUID;
 public class DeviceService {
 
     private final DeviceRepository deviceRepository;
-    private final UserClient userClient;
+    private final DeviceOwnerService deviceOwnerService;
+    private final SynchronizationPublisher synchronizationPublisher;
 
     // ---- POST section ------------------------------------------------------
 
     @Transactional
     public DeviceResponse create(CreateDeviceRequest request) {
         UUID ownerUserId = request.ownerUserId();
-        if(ownerUserId != null && !userClient.exists(ownerUserId)) {
-            throw new UserNotFoundException("User not found: " + ownerUserId + ".");
+        if (ownerUserId != null) {
+            deviceOwnerService.requireOwner(ownerUserId);
         }
 
         Device newDevice = new Device();
@@ -40,14 +42,16 @@ public class DeviceService {
         newDevice.setMaxEnergyConsumption(request.maxEnergyConsumption());
         newDevice.setOwnerUserId(request.ownerUserId());
 
-        return toResponse(deviceRepository.save(newDevice));
+        DeviceResponse created = toResponse(deviceRepository.saveAndFlush(newDevice));
+        synchronizationPublisher.enqueue("device.created", created);
+        return created;
     }
 
     // ---- PUT section -------------------------------------------------------
 
     @Transactional
     public DeviceResponse update(UUID uuid, UpdateDeviceRequest request) {
-        Device toUpdateDevice = findOrThrow(uuid);
+        Device toUpdateDevice = findForUpdateOrThrow(uuid);
 
         if(hasText(request.name())) {
             toUpdateDevice.setName(request.name());
@@ -61,18 +65,30 @@ public class DeviceService {
             toUpdateDevice.setMaxEnergyConsumption(request.maxEnergyConsumption());
         }
 
-        return toResponse(toUpdateDevice);
+        deviceRepository.flush();
+        DeviceResponse updated = toResponse(toUpdateDevice);
+        synchronizationPublisher.enqueue("device.updated", updated);
+        return updated;
     }
 
     // ---- DELETE section ----------------------------------------------------
 
     @Transactional
     public void delete(UUID uuid) {
-        Device toDeleteDevice = findOrThrow(uuid);
+        Device toDeleteDevice = findForUpdateOrThrow(uuid);
         deviceRepository.delete(toDeleteDevice);
+        deviceRepository.flush();
+        synchronizationPublisher.enqueue("device.deleted", Map.of("id", uuid));
     }
 
     // ---- GET section -------------------------------------------------------
+
+    @Transactional(readOnly = true)
+    public DeviceOwnerResponse getOwner(UUID id) {
+        Device device = deviceRepository.findById(id)
+                .orElseThrow(() -> new DeviceNotFoundException("Device not found: " + id + "."));
+        return new DeviceOwnerResponse(device.getOwnerUserId());
+    }
 
     public  List<DeviceResponse> search(UUID ownerId, String name, Authentication authentication) {
         boolean admin = authentication.getAuthorities().stream()
@@ -94,8 +110,8 @@ public class DeviceService {
 
     // ---- HELPERS section ---------------------------------------------------
 
-    private Device findOrThrow(UUID id) {
-        return deviceRepository.findById(id)
+    private Device findForUpdateOrThrow(UUID id) {
+        return deviceRepository.findForUpdate(id)
                 .orElseThrow(() -> new DeviceNotFoundException("Device not found: " + id + "."));
     }
 

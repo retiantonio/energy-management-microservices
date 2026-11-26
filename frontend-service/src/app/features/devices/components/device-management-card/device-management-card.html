@@ -25,6 +25,12 @@
       <dt>Owner</dt>
       <dd>{{ owner }}</dd>
     </div>
+    @if (isAdmin) {
+      <div>
+        <dt>Device ID</dt>
+        <dd class="device-id">{{ device.id }}</dd>
+      </div>
+    }
   </dl>
 
   @if (isAdmin) {
