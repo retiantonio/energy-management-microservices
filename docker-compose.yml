@@ -4,6 +4,7 @@ services:
 
   credential-db:
     build: ./db/credential-db
+    image: ems/credential-db:latest
     container_name: credential-db
 
     environment:
@@ -25,6 +26,7 @@ services:
 
   user-db:
     build: ./db/user-db
+    image: ems/user-db:latest
     container_name: user-db
 
     environment:
@@ -46,6 +48,7 @@ services:
 
   device-db:
     build: ./db/device-db
+    image: ems/device-db:latest
     container_name: device-db
 
     environment:
@@ -67,6 +70,7 @@ services:
 
   monitoring-db:
     build: ./db/monitoring-db
+    image: ems/monitoring-db:latest
     container_name: monitoring-db
 
     environment:
@@ -129,6 +133,7 @@ services:
   # --- FRONTEND -------------------------------------------------------------
   frontend-service:
     build: ./frontend-service
+    image: ems/frontend-service:latest
     container_name: frontend-service
     labels:
       - "traefik.enable=true"
@@ -141,6 +146,7 @@ services:
 
   auth-service:
     build: ./authentication-service/authentication-service
+    image: ems/auth-service:latest
     container_name: auth-service
 
     environment:
@@ -181,6 +187,7 @@ services:
  
   user-service:
     build: ./user-service/user-service
+    image: ems/user-service:latest
     container_name: user-service
     environment:
       DB_URL: jdbc:postgresql://user-db:5432/user_db
@@ -208,6 +215,7 @@ services:
 
   device-service:
     build: ./device-service/device-service
+    image: ems/device-service:latest
     container_name: device-service
     environment:
       DB_URL: jdbc:postgresql://device-db:5432/device_db
@@ -235,6 +243,7 @@ services:
 
   monitoring-service:
     build: ./monitoring-service/monitoring-service
+    image: ems/monitoring-service:latest
     container_name: monitoring-service
     environment:
       DB_URL: jdbc:postgresql://monitoring-db:5432/monitoring_db
@@ -242,6 +251,7 @@ services:
       DB_PASSWORD: monitoring_pass
       DEVICE_SERVICE_URL: http://device-service:8083
       INTERNAL_API_KEY: ${INTERNAL_API_KEY}
+      REPLICA_ID: 1
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_PORT: 5672
       RABBITMQ_USER: ${RABBITMQ_USER:-energy}
@@ -257,6 +267,62 @@ services:
       - "traefik.http.routers.monitoring.entrypoints=web"
       - "traefik.http.routers.monitoring.middlewares=cors,jwt-auth,strip-api-prefix"
       - "traefik.http.services.monitoring.loadbalancer.server.port=8084"
+
+  # --- ASSIGNMENT 3 ----------------------------------------------------------
+
+  load-balancer-service:
+    build: ./load-balancer-service/load-balancer-service
+    image: ems/load-balancer-service:latest
+    container_name: load-balancer-service
+    environment:
+      MONITORING_REPLICAS: 1   # Compose runs one monitoring instance (REPLICA_ID 1); Swarm runs 3
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER:-energy}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-energy_dev}
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+  customer-support-service:
+    build: ./customer-support-service/customer-support-service
+    image: ems/customer-support-service:latest
+    container_name: customer-support-service
+    environment:
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER:-energy}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-energy_dev}
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.support.rule=PathPrefix(`/api/support`)"
+      - "traefik.http.routers.support.entrypoints=web"
+      - "traefik.http.routers.support.middlewares=cors,jwt-auth,strip-api-prefix"
+      - "traefik.http.services.support.loadbalancer.server.port=8085"
+
+  websocket-service:
+    build: ./websocket-service/websocket-service
+    image: ems/websocket-service:latest
+    container_name: websocket-service
+    environment:
+      JWT_SECRET: ${JWT_SECRET}
+      WEBSOCKET_ALLOWED_ORIGINS: http://localhost,http://localhost:4200
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER:-energy}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-energy_dev}
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.websocket.rule=Path(`/ws`)"
+      - "traefik.http.routers.websocket.entrypoints=web"
+      - "traefik.http.services.websocket.loadbalancer.server.port=8086"
 
 volumes:
   credential-data:

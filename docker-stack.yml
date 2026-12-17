@@ -1,0 +1,244 @@
+x-rabbitmq-env: &rabbitmq-env
+  RABBITMQ_HOST: rabbitmq
+  RABBITMQ_PORT: 5672
+  RABBITMQ_USER: ${RABBITMQ_USER:-energy}
+  RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-energy_dev}
+
+x-restart: &restart
+  restart_policy:
+    condition: any
+    delay: 5s
+
+services:
+
+  # --- DATABASES -------------------------------------------------------------
+
+  credential-db:
+    image: ems/credential-db:latest
+    environment:
+      POSTGRES_DB: credential_db
+      POSTGRES_USER: credential_user
+      POSTGRES_PASSWORD: credential_pass
+    volumes:
+      - credential-data:/var/lib/postgresql/data
+    deploy: *restart
+
+  user-db:
+    image: ems/user-db:latest
+    environment:
+      POSTGRES_DB: user_db
+      POSTGRES_USER: user_user
+      POSTGRES_PASSWORD: user_pass
+    volumes:
+      - user-data:/var/lib/postgresql/data
+    deploy: *restart
+
+  device-db:
+    image: ems/device-db:latest
+    environment:
+      POSTGRES_DB: device_db
+      POSTGRES_USER: device_user
+      POSTGRES_PASSWORD: device_pass
+    volumes:
+      - device-data:/var/lib/postgresql/data
+    deploy: *restart
+
+  monitoring-db:
+    image: ems/monitoring-db:latest
+    environment:
+      POSTGRES_DB: monitoring_db
+      POSTGRES_USER: monitoring_user
+      POSTGRES_PASSWORD: monitoring_pass
+    volumes:
+      - monitoring-data:/var/lib/postgresql/data
+    deploy: *restart
+
+  # --- MESSAGE BROKER --------------------------------------------------------
+
+  rabbitmq:
+    image: rabbitmq:4.2-management-alpine
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-energy}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-energy_dev}
+    ports:
+      - "5672:5672"     # the device simulator connects here
+      - "15672:15672"   # management UI
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    deploy: *restart
+
+  # --- GATEWAY ---------------------------------------------------------------
+
+  traefik:
+    image: traefik:v3.7
+    command:
+      - --providers.swarm=true
+      - --providers.swarm.exposedbydefault=false
+      - --providers.swarm.network=ems-net
+      - --entrypoints.web.address=:80
+      - --api.insecure=true # dashboard on :8080, development only
+    ports:
+      - "80:80"
+      - "8080:8080"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    deploy:
+      placement:
+        constraints: [node.role == manager]   # needs the Swarm API of a manager node
+      <<: *restart
+
+  # --- FRONTEND --------------------------------------------------------------
+
+  frontend-service:
+    image: ems/frontend-service:latest
+    deploy:
+      <<: *restart
+      labels:
+        - "traefik.enable=true"
+        - "traefik.http.routers.frontend.rule=PathPrefix(`/`)"
+        - "traefik.http.routers.frontend.entrypoints=web"
+        - "traefik.http.routers.frontend.priority=1"
+        - "traefik.http.services.frontend.loadbalancer.server.port=80"
+
+  # --- BACKEND ---------------------------------------------------------------
+
+  auth-service:
+    image: ems/auth-service:latest
+    env_file: .env
+    environment:
+      DB_URL: jdbc:postgresql://credential-db:5432/credential_db
+      DB_USER: credential_user
+      DB_PASSWORD: credential_pass
+      USER_SERVICE_URL: http://user-service:8082
+      JWT_EXPIRATION_MINUTES: 60
+    deploy:
+      <<: *restart
+      labels:
+        - "traefik.enable=true"
+        - "traefik.http.routers.auth.rule=PathPrefix(`/api/auth/login`) || PathPrefix(`/api/auth/register`)"
+        - "traefik.http.routers.auth.entrypoints=web"
+        - "traefik.http.routers.auth.middlewares=cors,strip-api-prefix"
+        - "traefik.http.services.auth.loadbalancer.server.port=8081"
+        - "traefik.http.middlewares.strip-api-prefix.stripprefix.prefixes=/api"
+        - "traefik.http.middlewares.jwt-auth.forwardauth.address=http://auth-service:8081/auth/validate"
+        - "traefik.http.middlewares.jwt-auth.forwardauth.authResponseHeaders=X-User-Id,X-User-Role"
+        - "traefik.http.middlewares.cors.headers.accesscontrolallowmethods=GET,POST,PUT,PATCH,DELETE,OPTIONS"
+        - "traefik.http.middlewares.cors.headers.accesscontrolallowheaders=Authorization,Content-Type"
+        - "traefik.http.middlewares.cors.headers.accesscontrolmaxage=100"
+        - "traefik.http.middlewares.cors.headers.addvaryheader=true"
+
+  user-service:
+    image: ems/user-service:latest
+    env_file: .env
+    environment:
+      <<: *rabbitmq-env
+      DB_URL: jdbc:postgresql://user-db:5432/user_db
+      DB_USER: user_user
+      DB_PASSWORD: user_pass
+      AUTH_SERVICE_URL: http://auth-service:8081
+    deploy:
+      <<: *restart
+      labels:
+        - "traefik.enable=true"
+        - "traefik.http.routers.users.rule=PathPrefix(`/api/users`)"
+        - "traefik.http.routers.users.entrypoints=web"
+        - "traefik.http.routers.users.middlewares=cors,jwt-auth,strip-api-prefix"
+        - "traefik.http.services.users.loadbalancer.server.port=8082"
+
+  device-service:
+    image: ems/device-service:latest
+    env_file: .env
+    environment:
+      <<: *rabbitmq-env
+      DB_URL: jdbc:postgresql://device-db:5432/device_db
+      DB_USER: device_user
+      DB_PASSWORD: device_pass
+      USER_SERVICE_URL: http://user-service:8082
+    deploy:
+      <<: *restart
+      labels:
+        - "traefik.enable=true"
+        - "traefik.http.routers.devices.rule=PathPrefix(`/api/devices`)"
+        - "traefik.http.routers.devices.entrypoints=web"
+        - "traefik.http.routers.devices.middlewares=cors,jwt-auth,strip-api-prefix"
+        - "traefik.http.services.devices.loadbalancer.server.port=8083"
+
+  # 3 replicas; each one reads only monitoring.ingest.<its slot number>, filled by load-balancer-service.
+  monitoring-service:
+    image: ems/monitoring-service:latest
+    env_file: .env
+    environment:
+      <<: *rabbitmq-env
+      DB_URL: jdbc:postgresql://monitoring-db:5432/monitoring_db
+      DB_USER: monitoring_user
+      DB_PASSWORD: monitoring_pass
+      DEVICE_SERVICE_URL: http://device-service:8083
+      REPLICA_ID: "{{.Task.Slot}}"
+    deploy:
+      replicas: 3
+      <<: *restart
+      labels:
+        - "traefik.enable=true"
+        - "traefik.http.routers.monitoring.rule=Path(`/api/monitoring`) || PathPrefix(`/api/monitoring/`)"
+        - "traefik.http.routers.monitoring.entrypoints=web"
+        - "traefik.http.routers.monitoring.middlewares=cors,jwt-auth,strip-api-prefix"
+        - "traefik.http.services.monitoring.loadbalancer.server.port=8084"
+
+  load-balancer-service:
+    image: ems/load-balancer-service:latest
+    environment:
+      <<: *rabbitmq-env
+      MONITORING_REPLICAS: 3   # equal to monitoring-service replicas
+    deploy: *restart
+
+  customer-support-service:
+    image: ems/customer-support-service:latest
+    env_file: .env
+    environment:
+      <<: *rabbitmq-env
+    deploy:
+      <<: *restart
+      labels:
+        - "traefik.enable=true"
+        - "traefik.http.routers.support.rule=PathPrefix(`/api/support`)"
+        - "traefik.http.routers.support.entrypoints=web"
+        - "traefik.http.routers.support.middlewares=cors,jwt-auth,strip-api-prefix"
+        - "traefik.http.services.support.loadbalancer.server.port=8085"
+
+  websocket-service:
+    image: ems/websocket-service:latest
+    env_file: .env
+    environment:
+      <<: *rabbitmq-env
+      WEBSOCKET_ALLOWED_ORIGINS: http://localhost,http://localhost:4200
+    deploy:
+      <<: *restart
+      labels:
+        - "traefik.enable=true"
+        - "traefik.http.routers.websocket.rule=Path(`/ws`)"
+        - "traefik.http.routers.websocket.entrypoints=web"
+        - "traefik.http.services.websocket.loadbalancer.server.port=8086"
+
+networks:
+  default:
+    name: ems-net
+    driver: overlay
+    attachable: true
+
+volumes:
+  credential-data:
+    external: true
+    name: ds2026_30242_reti_antonio_assignment_1_credential-data
+  user-data:
+    external: true
+    name: ds2026_30242_reti_antonio_assignment_1_user-data
+  device-data:
+    external: true
+    name: ds2026_30242_reti_antonio_assignment_1_device-data
+  monitoring-data:
+    external: true
+    name: ds2026_30242_reti_antonio_assignment_1_monitoring-data
+  rabbitmq-data:
+    external: true
+    name: ds2026_30242_reti_antonio_assignment_1_rabbitmq-data

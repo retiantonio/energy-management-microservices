@@ -1,0 +1,72 @@
+<header class="page-header">
+  <h1>Support</h1>
+  @if (isAdmin()) {
+    <p>Answer the questions the assistant forwarded to you.</p>
+  } @else {
+    <p>Ask a question. The assistant answers common ones; an administrator answers the rest.</p>
+  }
+</header>
+
+<p class="connection" [class.online]="connected()" role="status">
+  {{ connected() ? 'Live' : 'Connecting…' }}
+</p>
+
+@if (error(); as details) {
+  <app-http-error-notice [details]="details" />
+}
+
+<div class="support-layout" [class.with-list]="isAdmin()">
+  @if (isAdmin()) {
+    <nav class="form-panel conversation-list" aria-label="Conversations">
+      @for (conversation of conversations(); track conversation.userId) {
+        <button
+          type="button"
+          class="conversation"
+          [class.selected]="conversation.userId === selectedUserId()"
+          (click)="selectConversation(conversation.userId)"
+        >
+          <strong>{{ nameOf(conversation.userId) }}</strong>
+          @if (conversation.waitingForAdmin) {
+            <span class="badge">Needs answer</span>
+          }
+          <span class="preview">{{ conversation.lastMessage.text }}</span>
+        </button>
+      } @empty {
+        <p class="load-status">No conversations yet.</p>
+      }
+    </nav>
+  }
+
+  <section class="form-panel chat" aria-label="Conversation">
+    @if (isAdmin() && !selectedUserId()) {
+      <p class="load-status">Choose a conversation.</p>
+    } @else {
+      <ol class="messages" #messageList>
+        @for (message of messages(); track message.id) {
+          <li [class.own]="isOwn(message)" [class.bot]="message.senderRole === 'BOT'">
+            <span class="sender">{{ senderLabel(message) }} · {{ message.sentAt | date: 'HH:mm' }}</span>
+            <p>{{ message.text }}</p>
+          </li>
+        } @empty {
+          <li class="hint">
+            <p>Try: “How can I see my consumption?”, “Why did I get an alert?” or “talk to admin”.</p>
+          </li>
+        }
+      </ol>
+
+      <form class="composer" (ngSubmit)="send()">
+        <label class="visually-hidden" for="support-message">Message</label>
+        <input
+          id="support-message"
+          name="message"
+          autocomplete="off"
+          maxlength="1000"
+          placeholder="Write a message…"
+          [ngModel]="draft()"
+          (ngModelChange)="draft.set($event)"
+        />
+        <button type="submit" [disabled]="isSending() || !draft().trim()">Send</button>
+      </form>
+    }
+  </section>
+</div>

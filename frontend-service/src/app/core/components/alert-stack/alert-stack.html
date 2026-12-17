@@ -1,0 +1,22 @@
+<section class="alert-stack" aria-live="assertive" aria-label="Overconsumption alerts">
+  @for (alert of realtime.alerts(); track alert) {
+    <article class="alert" role="alert">
+      <div>
+        <strong>Overconsumption: {{ alert.deviceName }}</strong>
+        <p>
+          Used {{ alert.consumptionKwh | number: '1.0-3' }} kWh between
+          {{ alert.hourStart | date: 'HH:mm' }} and the next hour, over its limit of
+          {{ alert.maxEnergyConsumption | number: '1.0-3' }} kWh.
+        </p>
+      </div>
+      <button
+        class="button-secondary"
+        type="button"
+        aria-label="Dismiss alert"
+        (click)="realtime.dismissAlert(alert)"
+      >
+        ✕
+      </button>
+    </article>
+  }
+</section>

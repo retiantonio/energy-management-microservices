@@ -1,11 +1,11 @@
 package com.retiantonio.monitoring_service.component;
 
-import com.retiantonio.monitoring_service.configuration.RabbitConfig;
 import com.retiantonio.monitoring_service.dto.request.Measurement;
 import com.retiantonio.monitoring_service.service.ConsumptionService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.amqp.AmqpRejectAndDontRequeueException;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
@@ -21,10 +21,13 @@ public class MeasurementListener {
 
     private final ConsumptionService consumptionService;
 
-    @RabbitListener(queues = RabbitConfig.MEASUREMENTS_QUEUE)
+    @Value("${monitoring.ingest-queue}")
+    private String ingestQueue;
+
+    @RabbitListener(queues = "${monitoring.ingest-queue}")
     public void receiveMeasurement(Measurement measurement) {
 
-        log.info("Received from monitoring.measurements deviceId={} timestamp={} value={}",
+        log.info("Received from {} deviceId={} timestamp={} value={}", ingestQueue,
                 measurement.deviceId(), measurement.timestamp(), measurement.value());
 
         if (measurement.deviceId() == null || measurement.timestamp() == null || measurement.value() == null

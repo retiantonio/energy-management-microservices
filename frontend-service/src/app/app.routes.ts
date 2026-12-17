@@ -60,6 +60,12 @@ export const routes: Routes = [
       },
 
       {
+        path: RoutePaths.support,
+        loadComponent: () =>
+          import('./features/support/page/support-chat').then((module) => module.SupportChatPage),
+      },
+
+      {
         path: RoutePaths.users,
         canActivate: [adminGuard],
         loadComponent: () =>

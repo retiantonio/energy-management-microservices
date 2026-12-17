@@ -1,13 +1,17 @@
 package com.retiantonio.monitoring_service.service;
 
 import com.retiantonio.monitoring_service.component.DeviceClient;
+import com.retiantonio.monitoring_service.component.NotificationPublisher;
 import com.retiantonio.monitoring_service.dto.request.Measurement;
 import com.retiantonio.monitoring_service.dto.response.DailyConsumptionResponse;
+import com.retiantonio.monitoring_service.dto.response.OverconsumptionAlert;
 import com.retiantonio.monitoring_service.exception.DeviceNotFoundException;
 import com.retiantonio.monitoring_service.model.EnergyReading;
 import com.retiantonio.monitoring_service.model.HourlyConsumption;
+import com.retiantonio.monitoring_service.model.MonitoredDevice;
 import com.retiantonio.monitoring_service.repository.EnergyReadingRepository;
 import com.retiantonio.monitoring_service.repository.HourlyConsumptionRepository;
+import com.retiantonio.monitoring_service.repository.MonitoredDeviceRepository;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -28,8 +32,10 @@ class ConsumptionServiceTests {
     private final DeviceClient deviceClient = mock(DeviceClient.class);
     private final EnergyReadingRepository readingRepository = mock(EnergyReadingRepository.class);
     private final HourlyConsumptionRepository hourlyRepository = mock(HourlyConsumptionRepository.class);
-    private final ConsumptionService service =
-            new ConsumptionService(deviceClient, readingRepository, hourlyRepository);
+    private final MonitoredDeviceRepository deviceRepository = mock(MonitoredDeviceRepository.class);
+    private final NotificationPublisher notificationPublisher = mock(NotificationPublisher.class);
+    private final ConsumptionService service = new ConsumptionService(
+            deviceClient, readingRepository, hourlyRepository, deviceRepository, notificationPublisher);
 
     private final UUID deviceId = UUID.randomUUID();
     private final UUID userId = UUID.randomUUID();
@@ -60,6 +66,50 @@ class ConsumptionServiceTests {
 
         verify(readingRepository, never()).save(any());
         verifyNoInteractions(hourlyRepository);
+    }
+
+    // ---- overconsumption ---------------------------------------------------
+
+    @Test
+    void alertsWhenHourlyTotalGoesOverTheLimit() {
+        Instant time = Instant.parse("2026-11-23T10:50:00Z");
+        Instant hourStart = Instant.parse("2026-11-23T10:00:00Z");
+        when(hourlyRepository.findById(new HourlyConsumption.Key(deviceId, hourStart)))
+                .thenReturn(Optional.of(new HourlyConsumption(deviceId, hourStart, new BigDecimal("1.8"))));
+        when(deviceRepository.findById(deviceId))
+                .thenReturn(Optional.of(new MonitoredDevice(deviceId, "Heater", null, 2.0, userId)));
+
+        service.record(new Measurement(time, deviceId, new BigDecimal("0.5")));
+
+        ArgumentCaptor<OverconsumptionAlert> alert = ArgumentCaptor.forClass(OverconsumptionAlert.class);
+        verify(notificationPublisher).publishOverconsumption(alert.capture());
+        assertEquals(userId, alert.getValue().userId());
+        assertEquals(new BigDecimal("2.3"), alert.getValue().consumptionKwh());
+    }
+
+    @Test
+    void alertsOnlyOncePerHour() {
+        Instant time = Instant.parse("2026-11-23T10:55:00Z");
+        Instant hourStart = Instant.parse("2026-11-23T10:00:00Z");
+        when(hourlyRepository.findById(new HourlyConsumption.Key(deviceId, hourStart)))
+                .thenReturn(Optional.of(new HourlyConsumption(deviceId, hourStart, new BigDecimal("2.3"))));
+        when(deviceRepository.findById(deviceId))
+                .thenReturn(Optional.of(new MonitoredDevice(deviceId, "Heater", null, 2.0, userId)));
+
+        service.record(new Measurement(time, deviceId, new BigDecimal("0.5")));
+
+        verifyNoInteractions(notificationPublisher);
+    }
+
+    @Test
+    void doesNotAlertForUnassignedDevice() {
+        Instant time = Instant.parse("2026-11-23T10:50:00Z");
+        when(deviceRepository.findById(deviceId))
+                .thenReturn(Optional.of(new MonitoredDevice(deviceId, "Heater", null, 0.1, null)));
+
+        service.record(new Measurement(time, deviceId, new BigDecimal("0.5")));
+
+        verifyNoInteractions(notificationPublisher);
     }
 
     // ---- getDailyConsumption ---------------------------------------------

@@ -1,15 +1,18 @@
 package com.retiantonio.monitoring_service.service;
 
 import com.retiantonio.monitoring_service.component.DeviceClient;
+import com.retiantonio.monitoring_service.component.NotificationPublisher;
 import com.retiantonio.monitoring_service.dto.request.Measurement;
 import com.retiantonio.monitoring_service.dto.response.DailyConsumptionResponse;
 import com.retiantonio.monitoring_service.dto.response.DailyConsumptionResponse.Hour;
+import com.retiantonio.monitoring_service.dto.response.OverconsumptionAlert;
 import com.retiantonio.monitoring_service.exception.DeviceNotFoundException;
 import com.retiantonio.monitoring_service.exception.InvalidTimeZoneException;
 import com.retiantonio.monitoring_service.model.EnergyReading;
 import com.retiantonio.monitoring_service.model.HourlyConsumption;
 import com.retiantonio.monitoring_service.repository.EnergyReadingRepository;
 import com.retiantonio.monitoring_service.repository.HourlyConsumptionRepository;
+import com.retiantonio.monitoring_service.repository.MonitoredDeviceRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,6 +36,9 @@ public class ConsumptionService {
     private final EnergyReadingRepository readingRepository;
     private final HourlyConsumptionRepository hourlyRepository;
 
+    private final MonitoredDeviceRepository deviceRepository;
+    private final NotificationPublisher notificationPublisher;
+
     // ---- POST section ------------------------------------------------------
 
     @Transactional
@@ -48,8 +54,11 @@ public class ConsumptionService {
         Instant hourStart = measuredAt.truncatedTo(ChronoUnit.HOURS);
         HourlyConsumption hour = hourlyRepository.findById(new HourlyConsumption.Key(deviceId, hourStart))
                 .orElseGet(() -> new HourlyConsumption(deviceId, hourStart, BigDecimal.ZERO));
-        hour.setConsumptionKwh(hour.getConsumptionKwh().add(measurement.value()));
+        BigDecimal before = hour.getConsumptionKwh();
+        hour.setConsumptionKwh(before.add(measurement.value()));
         hourlyRepository.save(hour);
+
+        checkOverconsumption(deviceId, hourStart, before, hour.getConsumptionKwh());
     }
 
     // ---- GET section -------------------------------------------------------
@@ -79,6 +88,17 @@ public class ConsumptionService {
     }
 
     // ---- HELPERS section ---------------------------------------------------
+
+    private void checkOverconsumption(UUID deviceId, Instant hourStart, BigDecimal before, BigDecimal after) {
+        deviceRepository.findById(deviceId).ifPresent(device -> {
+            BigDecimal limit = BigDecimal.valueOf(device.getMaxEnergyConsumption());
+            if (device.getOwnerUserId() != null && before.compareTo(limit) <= 0 && after.compareTo(limit) > 0) {
+                notificationPublisher.publishOverconsumption(new OverconsumptionAlert(
+                        device.getOwnerUserId(), deviceId, device.getName(), hourStart,
+                        after, device.getMaxEnergyConsumption()));
+            }
+        });
+    }
 
     private ZoneId parseZone(String zoneName) {
         try {

@@ -1,0 +1,147 @@
+.connection {
+  display: inline-block;
+  margin: 0 0 1rem;
+  padding: 0.2rem 0.65rem;
+  border-radius: 999px;
+  background: var(--surface-raised);
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  font-weight: 650;
+}
+
+.connection.online {
+  background: var(--success-surface);
+  color: var(--success);
+}
+
+.support-layout {
+  display: grid;
+  gap: 1rem;
+  max-width: 1100px;
+}
+
+.support-layout.with-list {
+  grid-template-columns: minmax(220px, 300px) minmax(0, 1fr);
+}
+
+.conversation-list {
+  display: grid;
+  align-content: start;
+  gap: 0.5rem;
+  max-height: 70vh;
+  padding: 0.75rem;
+  overflow-y: auto;
+}
+
+.conversation {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+}
+
+.conversation.selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.badge {
+  justify-self: start;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  background: var(--error-surface);
+  color: var(--error);
+  font-size: 0.75rem;
+}
+
+.preview {
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.chat {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  height: 70vh;
+  min-height: 360px;
+  padding: 0.75rem;
+}
+
+.messages {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0.5rem;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.messages li {
+  max-width: 75%;
+  padding: 0.6rem 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.messages li.own {
+  align-self: flex-end;
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+
+.messages li.bot {
+  background: var(--surface-raised);
+}
+
+.messages li.hint {
+  max-width: none;
+  border-style: dashed;
+  color: var(--text-muted);
+}
+
+.messages p {
+  margin: 0.2rem 0 0;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.sender {
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  font-weight: 650;
+}
+
+.composer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.6rem;
+  padding-top: 0.75rem;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+@media (max-width: 800px) {
+  .support-layout.with-list {
+    grid-template-columns: 1fr;
+  }
+
+  .conversation-list {
+    max-height: 30vh;
+  }
+}

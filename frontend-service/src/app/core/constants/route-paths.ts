@@ -5,4 +5,5 @@ export const RoutePaths = {
   devices: 'devices',
   consumption: 'consumption',
   users: 'users',
+  support: 'support',
 } as const;

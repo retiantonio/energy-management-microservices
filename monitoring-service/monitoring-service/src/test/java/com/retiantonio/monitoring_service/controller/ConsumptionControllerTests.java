@@ -1,6 +1,8 @@
 package com.retiantonio.monitoring_service.controller;
 
 import com.retiantonio.monitoring_service.component.DeviceClient;
+import com.retiantonio.monitoring_service.component.NotificationPublisher;
+import com.retiantonio.monitoring_service.repository.MonitoredDeviceRepository;
 import com.retiantonio.monitoring_service.configuration.SecurityConfig;
 import com.retiantonio.monitoring_service.exception.DeviceNotFoundException;
 import com.retiantonio.monitoring_service.exception.GlobalExceptionHandler;
@@ -55,6 +57,12 @@ class ConsumptionControllerTests {
 
     @MockitoBean
     private HourlyConsumptionRepository hourlyRepository;
+
+    @MockitoBean
+    private MonitoredDeviceRepository deviceRepository;
+
+    @MockitoBean
+    private NotificationPublisher notificationPublisher;
 
     private MockMvc mvc;
 

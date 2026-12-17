@@ -6,4 +6,6 @@ export const ApiEndpoints = {
   users: '/api/users',
   devices: '/api/devices',
   monitoring: '/api/monitoring',
+  support: '/api/support',
+  websocket: '/ws',
 } as const;

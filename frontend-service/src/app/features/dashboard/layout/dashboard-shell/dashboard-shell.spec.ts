@@ -1,6 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { RealtimeService } from '../../../../core/realtime/realtime.service';
 import { AuthResponse } from '../../../authentication/pages/login/models/login.models';
 import { AuthService } from '../../../authentication/pages/login/services/auth.service';
 import { DashboardShell } from './dashboard-shell';
@@ -11,7 +12,14 @@ describe('DashboardShell', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [DashboardShell],
-      providers: [provideHttpClient(), provideRouter([])],
+      providers: [
+        provideHttpClient(),
+        provideRouter([]),
+        {
+          provide: RealtimeService,
+          useValue: { connect: () => undefined, disconnect: () => undefined, alerts: () => [] },
+        },
+      ],
     }).compileComponents();
     authService = TestBed.inject(AuthService);
   });
@@ -35,6 +43,7 @@ describe('DashboardShell', () => {
     expect(page.querySelector('a[href="/dashboard/devices"]')).not.toBeNull();
     expect(page.querySelector('a[href="/dashboard/consumption"]')).not.toBeNull();
     expect(page.querySelector('a[href="/dashboard/users"]')).toBeNull();
+    expect(page.querySelector('a[href="/dashboard/support"]')).not.toBeNull();
   });
 
   it('should show Users for an admin', () => {
